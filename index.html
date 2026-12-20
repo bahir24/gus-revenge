@@ -15,14 +15,17 @@ setInterval(()=>{if(mode==='play'&&level!==2){let f=[659,659,659,0,659,659,659,0
 const places=['Центральный офис','Коридоры БЦ','Веб-отдел'],items=['Фара','Колесо','Аккумулятор']
 let mode='home',level=0,t=0,time=0,y=0,v=0,wave=0,score=0,objects=[],msg='',until=0,bonus='',hits=0
 let flight=0,target=0,cargo=-1,pos=0,lock=0,beatTime=0,miss=0
-const duet=[1,0,1,1,0,0, 0,1,0,1,1,0, 1,1,0,0,1,0]
+const standard=[1,0,1,1,0,0, 0,1,0,1,1,0, 1,1,0,0,1,0]
+// Index by hearts removed. A double note skips the following slot.
+const doubleNotes=[1,0,null,1,0,null, 0,null,1,1,0,null, 1,1,0,null,0,null]
+let duet=standard
 const street=[0,'Крапивин','Дедлайн',1,'Юля','Правки!',2,'Крапивин','На пиксель!',0,'Юля','Срочно!',1,'Крапивин','Дедлайн',2,'Юля','Правки!'] ,senders=['Крапивин','Юля']
 // Floor plans: each tile is a desk, walkway, collectible or lift.
 const floors=[
  ['S..#....E','##.#.###.','...#...#.','.#####.#.','...#...#.','.#.#.###.','K#......K'],
  ['K...#...K','.##.#.#.#','..#...#..','#.#####.#','..#...#..','.##.#.##.','S...#...E'],
- ['E..#....K','##.#.##.#','...#..#..','.####.##.','..K.#....','###.####.','S.......K']]
-const floorNames=['Пропуска','Ключи','Талоны на обед'],exits=['ЛИФТ','ЛИФТ','ОБЕД']
+ ['E..#....K','##.#.##.#','K..#..#..','.####.##.','..K.#....','###.####.','S.......K']]
+const floorNames=['Пропуска','Ключи','Компания'],exits=['ЛИФТ','ЛИФТ','ОБЕД']
 let floor=0,grid,player,keys,exitCell,path=[],hint=[],hintTime=0,motion=0,fromCell,steps=0
 const dirs=[-9,9,-1,1]
 function openCell(n,d){return n+d>=0&&n+d<63&&grid[n+d]!=='#'&&Math.abs(n%9-(n+d)%9)<=1}
@@ -34,11 +37,166 @@ function routeTo(to){
  let result=[];for(let i=to;i!==player;i=prev.get(i))result.unshift(i)
  return result
 }
+let task=null,throwIn=0,stunned=0,trail=[],party=[]
+let desk=31,thrown=0
+const officeLines=['«Пока оформляешь пропуск…»','«Раз уж ты за ключами…»','«До обеда успеешь?»']
+const lunchTeam=['Маша','Аня','Тоня','Кристина'],seats=[8,18,38,62]
+const lunchPortraits=[
+[
+'     BBBBBB',
+'   BBCQQQCBBB',
+'  BCCQBCCCCCBB',
+'  BCBBssllsBCB',
+' BCBBslllllsBCB',
+' BCBsxAllAxssBB',
+' BCBlwwslwwlsBB',
+' BCsllllslllsBB',
+' BoBssldddlsBoB',
+' BCBBSssssSBBQB',
+' BQCBVVVVVVBCCB',
+' BCCBWWWWWWBCCB',
+' VBCBRVVVVRBCBV',
+' VBCBRWWWWRBCBV',
+' VVBCRWWWWRCBVV',
+' RVVBRWWWWRBVVR',
+' VVVVRWWWWRVVVi',
+' RVVVRWWWWRVVVR'],
+[
+'      AAAAA',
+'    AABBBAAA',
+'   ABBBAAABAA',
+'  ABBAssssABAA',
+'  ABAsllllsAAA',
+'  AAsxAllAxssA',
+'  AAswwslwwlsA',
+'  AAslllsllssA',
+'  ABssldddlsBA',
+'  AABssssssBAA',
+'  AAAkssssxAAA',
+' xAAktwwwwtkAAx',
+' xkkktwwwwtkkkx',
+' xkktkwwpwktkkx',
+' xkkktwwwwtMtMx',
+' xkkktwwwMMMMMM',
+' xkkktwwwMMoiMM',
+' xkkktwwwMMMMMM'],
+[
+'     DDDDD',
+'   DEEEQQDDD',
+'  DEQDDDDDEDD',
+' DEDsssssssEDD',
+' DEslllllllsED',
+' Dttttt tttttD',
+' DtWxWtvtWxWtD',
+' DtllstlstlltD',
+' DstttssstttsD',
+' DEsslddddlsDD',
+' DEDsssssssDDt',
+'kDEBVVssssVVttk',
+' kDBttVVVVttkk',
+' ktDktWttWtktk',
+' ktkkkWkkWkktt',
+' kttkkWkkWkttk',
+' kktkkWkkWkktk',
+' kktkkkkkkkktk'],
+[
+'     AAAAAAA',
+'   AABBAABBAA',
+'  AABBAssABBAA',
+'  ABAssllssABA',
+' AABsllllllsABA',
+' AABsxAllAxslBA',
+' AABswwllwwslBA',
+' AABslllslllsBA',
+' AABsslpwplsBBA',
+' AABAssssssABBA',
+' AABAAssssAABBC',
+' AABAUwwwwUABBC',
+' AABAUTTTTUABBC',
+' AABATTTTTTABBC',
+' AABATTTTTTABCQ',
+' AABATTTTTTABCQ',
+' UUUUTTTTTTUUUU',
+' TTTTTUUUUTTTTT']]
+function coworker(id,x,y,z){
+ const shades={Q:'#ab7253',S:'#bf735e',V:'#786478',R:'#514055',W:'#bdc9df',T:'#b6e6fa',U:'#73b9da',M:'#edb6aa'}
+ lunchPortraits[id].forEach((row,j)=>[...row].forEach((token,i)=>{
+ const color=shades[token]||colors[token]
+ if(color)rect(x+Math.round(i*z),y+Math.round(j*z),Math.round((i+1)*z)-Math.round(i*z),Math.round((j+1)*z)-Math.round(j*z),color)
+ }))
+}
+function groupLunch(){
+ rect(0,206,500,316,'#392640')
+ for(let i=0;i<4;i++){
+ const x=64+124*i
+ rect(x-56,239,112,182,'#694054')
+ coworker(i,x-48,260+Math.sin(time*3+i)*3,6)
+ label(lunchTeam[i],x,401,18,'#fff0c1')
+ }
+ rect(0,424,500,98,'#a85e42')
+ rect(0,424,500,9,'#ffb96a')
+ sprite(goose,15,438,3)
+ label('Все в сборе!',285,477,26,'#ffefbb')
+ label('Гусь тоже в очереди.',285,505,18)
+}
+function intercept(){
+ if(!task||task.blocked)return
+ task.blocked=true;task.back=.48;honk();stats.blocked++;award(100)
+ say('Гусь отправил задачу на завтра! +100')
+ b.textContent='Га! ✓'
+}
+function taskStep(dt){
+ stunned=Math.max(0,stunned-dt)
+ if(!task){
+ if(thrown<floor+2&&(throwIn-=dt)<=0){
+ thrown++
+ task={life:3.3-.45*floor,duration:3.3-.45*floor,id:12500+Math.floor(Math.random()*1001),blocked:false}
+ b.textContent='Перехватить!';note(690);until=0
+ }
+ }else{
+ if(task.blocked)task.back-=dt
+ else task.life-=dt
+ if(task.blocked?task.back<=0:task.life<=0){
+ if(!task.blocked){stunned=1.15;stats.delays++;note(141);say('Срочная задача! Пауза на секунду.')}
+ task=null;throwIn=3.1-.55*floor;b.textContent='Гусь ждёт'
+ }
+ }
+ b.style.boxShadow=task&&!task.blocked?'0 0 0 3px white,0 0 16px #75eee1':'none'
+}
+function officeCast(X,Y,r){
+ const dx=cx(desk),dy=cy(desk)
+ rect(dx-24,dy-24,49,49,'#52253b')
+ const reach=task?Math.min(1,(task.duration-task.life)*1.6):0
+ sprite(colleagues[0],dx-18,dy-21-reach*5,1.75)
+ if(task){let dir=X<dx?-1:1
+ for(let k=1;k<7;k++)rect(dx+dir*(9+k*3)-3,dy+5-reach*k*3,7,7,k===6?colors.s:colors.J)
+ }
+ rect(dx-44,dy+10,88,19,'#832044');label('Крапивин',dx,dy+25,14)
+ party.forEach((id,j)=>{
+ const here=trail[j]??fromCell,last=trail[j+1]??here
+ coworker(id,cx(here)*(1-r)+cx(last)*r-13,cy(here)*(1-r)+cy(last)*r-15,1.7)
+ })
+}
+function officeThrow(X,Y){
+ if(stunned>0)label('!',X,Y-15,26,'#ffb24c')
+ if(!task)return
+ const k=Math.max(0,1-task.life/(task.duration-.85))*(task.blocked?task.back/.48:1)
+ const x=cx(desk)+(X-cx(desk))*k,y=cy(desk)+(Y-cy(desk))*k-65*Math.sin(Math.PI*k)
+ if(!task.blocked){
+ rect(12,106,476,53,'#84203f');label(task.life>task.duration-.85?'Крапивин: '+officeLines[floor]:'Крапивин · WEBDEVEA-'+task.id,250,128,18)
+ label('Жми «Перехватить!» или S',250,150,17,'#ffec92')
+ }
+ rect(x-24,y-15,48,25,'#ffc549');label('WEB',x,y+3,15,'#302143')
+ if(task.blocked)sprite(goose,x-38,y-17,1.35)
+}
 function floorStart(n){
  floor=n;grid=floors[n].join('');player=fromCell=grid.indexOf('S');exitCell=grid.indexOf('E')
  keys=Array.from(grid,(_,i)=>i).filter(i=>grid[i]==='K')
  motion=hintTime=0;path=[];hint=[]
- controls('Нажимай на жёлтые предметы или иди стрелками.\nСобери все и нажми на зелёную дверь.','Гусь, веди!')
+ desk=[30,32,31][n];thrown=0;task=null;throwIn=2.2-.35*n;stunned=0;trail=[];party=[]
+ b.style.boxShadow='none'
+ if(n===2)return controls('Позови четверых коллег и иди к двери «ОБЕД».\nПерехват задачи — кнопка справа или S.','Гусь, веди!','Гусь ждёт')
+ controls('Нажимай на жёлтые предметы, потом на лифт.\nПерехват задачи — кнопка справа или S.','Гусь, веди!','Гусь ждёт')
 }
 function guide(){stats.guides++;
  hint=(keys.length?keys:[exitCell]).map(routeTo).sort((a,b)=>a.length-b.length)[0]
@@ -49,19 +207,22 @@ function walkTo(cell){
  path=routeTo(cell);hintTime=0
 }
 function walkStep(dt){
+ taskStep(dt);if(stunned>0)return
  motion=Math.max(0,motion-dt);hintTime-=dt
  if(motion>0)return
  if(keys.includes(player)){
+ if(floor===2)party.push(seats.indexOf(player))
  stats.pickups[floor]++;keys.splice(keys.indexOf(player),1);award(100);note(780)
- say(keys.length?'Есть! Осталось: '+keys.length:floor===2?'Столовая открыта!':'Лифт открыт!')
+ say(floor===2?(keys.length?lunchTeam[party.at(-1)]+' с нами! Осталось: '+keys.length:'Все в сборе! К двери «ОБЕД»!'):keys.length?'Есть! Осталось: '+keys.length:'Лифт открыт!')
  }
  if(player===exitCell&&!keys.length){
- note(980);if(floor===2){finish();return}
+ note(980);if(floor===2){task=null;b.style.boxShadow='none';finish();return}
  floorStart(floor+1);say('Этаж '+(floor+1)+' · '+floorNames[floor]);return
  }
  if(!path.length)return
+ if(floor===2){trail.unshift(player);trail.length=Math.min(4,trail.length)}
  fromCell=player;player=path.shift();motion=.24;steps++
- if(player===exitCell&&keys.length&&!path.length)say('Сначала собери всё жёлтое!')
+ if(player===exitCell&&keys.length&&!path.length)say(floor===2?'Осталось позвать: '+keys.length:'Сначала собери всё жёлтое!')
 }
 const cx=i=>50+i%9*50,cy=i=>193+Math.floor(i/9)*50
 function officeMap(){
@@ -85,15 +246,22 @@ function officeMap(){
  rect(x-19,y-18,38,38,'#76532f');rect(x-19,y-21,38,37,'#ffdd61')
  if(floor===0){rect(x-13,y-12,26,6,'#503455');rect(x-12,y,8,9,'#934870');rect(x,y+1,12,4,'#714b54')}
  if(floor===1){rect(x-13,y-11,13,14,'#633947');rect(x-9,y-7,5,6,'#ffde6b');rect(x,y-6,14,5,'#633947');rect(x+9,y-3,5,9,'#633947')}
- if(floor===2)label('№',x,y+6,21,'#633947')
+ if(floor===2){
+ const id=seats.indexOf(i),w=id===3?86:62
+ coworker(id,x-15,y-20,2)
+ const ty=i===8?y+18:y-36
+ rect(x-w/2,ty,w,19,'#412941');label(lunchTeam[id],x,ty+15,14,'#ffe599')
+ }
  }
  let x=cx(exitCell),y=cy(exitCell)
  rect(x-24,y-25,48,49,keys.length?'#263652':'#0d795e')
  rect(x-19,y-20,38,9,keys.length?'#ff8e83':'#99ffe3');label(exits[floor],x,y+10,14)
  let r=motion/.24,X=cx(player)*(1-r)+cx(fromCell)*r,Y=cy(player)*(1-r)+cy(fromCell)*r
+ officeCast(X,Y,r)
  sprite(girl,X-16,Y-24-Math.sin(Math.PI*r)*4,1.42)
- sprite(goose,X+7,Y+3,1)
- if(time<until){rect(35,108,430,48,'#182449');label(msg,250,139,19,'#ffdf77')}
+ if(!task?.blocked)sprite(goose,X+7,Y+3,1)
+ officeThrow(X,Y)
+ if(time<until&&(!task||task.blocked)){rect(35,108,430,48,'#182449');label(msg,250,139,19,'#ffdf77')}
 }
 let lane=1,mealCount=0,drop,skips=0
 const traps={
@@ -158,7 +326,7 @@ let previousTicket=0,caught=0,backlog=0,missedDeadlines=0
 let stats
 function award(n){score+=n;stats.points[mode==="serve"?2:level===2?3:level]+=n}
 function resetStats(){
- stats={seconds:0,parts:0,edits:0,saves:0,pickups:[0,0,0],guides:0,food:0,rescue:0,missFood:0,traps:{ticket:[0,0],pricey:[0,0],stale:[0,0]},sang:0,honked:0,wrong:0,early:0,by:[0,0],sent:[0,0],points:[0,0,0,0]}
+ stats={seconds:0,parts:0,edits:0,saves:0,pickups:[0,0,0],guides:0,blocked:0,delays:0,food:0,rescue:0,missFood:0,traps:{ticket:[0,0],pricey:[0,0],stale:[0,0]},sang:0,honked:0,wrong:0,early:0,by:[0,0],sent:[0,0],points:[0,0,0,0]}
  steps=0
 }
 resetStats()
@@ -171,10 +339,10 @@ function results(){
  rect(0,84,500,438,'#121c3b')
  let line=109
  function row(k,v,group=false){
- if(group)rect(12,line-20,476,23,'#253767')
+ if(group)rect(12,line-20,476,22,'#253767')
  label(k,24,line,group?18:17,group?'#ffe08c':'#f3f6ff','left')
  label(String(v),475,line,17,group?'#ffe08c':'#85f6e1','right')
- line+=23
+ line+=22
  }
  row('01   Улица',s.points[0]+' ★',true)
  row('Перехвачено / в бэклоге',caught+' / '+backlog)
@@ -183,15 +351,16 @@ function results(){
  row('Правки · прыжки / съел гусь',s.edits+' / '+s.saves)
  row('Детали · по команде / сам',s.parts+' / '+(street.filter(x=>typeof x==='number').length-s.parts))
  row('02   Бизнес-центр',s.points[1]+' ★',true)
- row('Пропуска / ключи / талоны',s.pickups.join('  /  '))
+ row('Пропуска / ключи / коллеги',s.pickups.join('  /  '))
  row('Шаги / подсказки гуся',steps+' / '+s.guides)
+ row('Перехваты в БЦ / задержки',s.blocked+' / '+s.delays)
  row('Столовая · '+(bonus==='pie'?'пирожок':'компот'),s.points[2]+' ★',true)
  row('Порции · поймано / спас гусь',s.food+' / '+s.rescue)
  row('Порций упало',s.missFood)
  row('Тикеты · мимо / на подносе',s.traps.ticket.join(' / '))
  row('Котлеты · мимо / на подносе',s.traps.pricey.join(' / '))
  row('Суп · мимо / на подносе',s.traps.stale.join(' / '))
- row('03   Дуэт · 3 раунда',s.points[3]+' ★',true)
+ row(bonus==='pie'?'03   Дуэт · Сытый гусь':'03   Дуэт · Голос ×2',s.points[3]+' ★',true)
  row('Ноты Эльвиры / гусиные «га»',s.sang+' / '+s.honked)
  row('Мимо ритма / не тот голос',s.early+' / '+s.wrong)
 }
@@ -199,13 +368,14 @@ function controls(s,x,z){p.textContent=s;a.textContent=x;b.hidden=!z;b.textConte
 controls('До Нового года один релиз.\nЭльвира, пора распаковать гуся!','Начать игру')
 function intro(){
  mode='intro';until=0;objects=[];y=v=wave=flight=lock=0
- controls(['Гусь: «Эльвира, бери правки на себя.\nТикеты я перехвачу!»','Пройди три этажа. Собери жёлтые предметы,\nчтобы открыть лифт. Гусь подскажет путь!','Гусь: «Эльвира, ты поёшь, я гогочу.\nСыграем дуэтом, пока не прилетели правки!»'][level],['Побежали!','Войти в БЦ','На сцену!'][level])
+ controls(['Гусь: «Эльвира, бери правки на себя.\nТикеты я перехвачу!»','Гусь: «Крапивин уже у лифта! Ты собирай\nпропуска, а я перехвачу задачи. Жми S!»',bonus==='pie'?'Гусь: «Спасибо за пирожок! Свою партию я знаю.\nТы только пой за себя!»':'Гусь: «Вот это голос! Твоя нота снимает два сердца.\nНе забудь за меня погоготать!»'][level],['Побежали!','Войти в БЦ','На сцену!'][level])
 }
 function start(){
- mode='play';t=pos=hits=miss=beatTime=0
+ mode='play';t=pos=hits=miss=beatTime=0;until=0;duet=bonus==='tea'?doubleNotes:standard
  if(level===0){nextObject();controls('Прыгай через правки. Гусь ловит детали и тикеты!\nПробел — прыжок · S — гусь','Прыжок','За деталью!')}
  if(level===1)floorStart(0)
- if(level===2)controls('Жми подсвеченную кнопку, когда нота в зелёной зоне.\nПробел — Эльвира · S — гусь','♫ Петь','Га-га!')
+ if(level===2&&bonus==='pie')controls('Жми «Петь» в зелёной зоне только за Эльвиру.\nГусь сам вступит в свою партию.','♫ Петь')
+ else if(level===2)controls('Жми подсвеченную кнопку, когда нота в зелёной зоне.\nПробел — Эльвира · S — гусь','♫ Петь ×2','Га-га!')
 }
 function nextObject(){
  const value=street[pos],ticket=senders.includes(value)
@@ -230,8 +400,8 @@ function finish(){
 }
 function marker(){return (1-Math.cos(beatTime*(2.1+Math.floor(hits/6)*.32)))/2}
 function goal(){return hits<6?.5:hits<12?(hits%2?.34:.66):[.32,.5,.68][hits%3]}
-function width(){return miss>=2?1:bonus==='tea'?.29:.21}
-function perform(side){
+function width(){return miss>=2?1:.21}
+function perform(side,auto=false){
  if(lock>0)return
  if(level===0){
  let o=objects[0]
@@ -243,12 +413,14 @@ function perform(side){
  else if(o.item){stats.parts++;fly(o.x,o.id);o.dead=true;award(100);say(items[o.id]+' в клюве! +100')}
  else {honk();say('Красное перепрыгни!')}
  }else if(level===1){
- guide()
+ if(side)intercept();else guide()
  }else{
+ if(bonus==='pie'&&!auto&&(side||duet[hits]))return
  if(side!==duet[hits]){stats.wrong++;say(duet[hits]?'Теперь гусь!':'Теперь Эльвира!');return}
  if(Math.abs(marker()-goal())>width()){stats.early++;miss++;say('Ещё разок!');note(165);return}
  if(side)fly(383);else{wave=.76;const root=[523,659,784,880,784,1046][hits%6];[root,root*1.25,root*1.5].forEach((f,i)=>setTimeout(()=>note(f,.32),i*85))}
- if(side)stats.honked++;else stats.sang++;hits++;award(150);lock=hits%6===0?1.45:.73;beatTime=0;miss=0;say(side?'ГА-А-А! +150':'Ля-а-а! +150')
+ if(side)stats.honked++;else stats.sang++;const damage=!side&&bonus==='tea'?2:1
+ hits+=damage;award(150*damage);lock=hits%6===0?1.45:.73;beatTime=0;miss=0;say(side?'ГА-А-А! +150':damage===2?'Двойная нота! +300':'Ля-а-а! +150')
  }
 }
 function action(second){
@@ -268,10 +440,11 @@ function action(second){
 a.onclick=()=>action(false);b.onclick=()=>action(true)
 c.onpointerdown=e=>{
  const box=c.getBoundingClientRect(),x=(e.clientX-box.left)*500/box.width,y=(e.clientY-box.top)*700/box.height
+ if(mode==='lunch'&&y>195&&y<500){action(x>=250);return}
  if(mode==='serve'){lane=Math.min(2,Math.max(0,Math.floor((x-16)/156)));return}
  if(mode!=='play')return
- if(level===1){if(x>=25&&x<475&&y>=168&&y<518)walkTo(Math.floor((y-168)/50)*9+Math.floor((x-25)/50));return}
- action(level===0?!!(objects[0].ticket||objects[0].item):x>250)
+ if(level===1){if(task&&y<165){intercept();return}if(x>=25&&x<475&&y>=168&&y<518)walkTo(Math.floor((y-168)/50)*9+Math.floor((x-25)/50));return}
+ action(level===0?!!(objects[0].ticket||objects[0].item):bonus!=='pie'&&x>250)
 }
 window.onkeydown=e=>{
  if(mode==='play'&&level===1&&e.code.startsWith('Arrow')){
@@ -303,7 +476,7 @@ function step(dt){
  }else{
  if(!lock){if(hits===duet.length)return finish();let before=marker();beatTime+=dt
  if((before-goal())*(marker()-goal())<=0)note(duet[hits]?196:523,.17)}
- if(bonus==='pie'&&hits===0&&marker()>.45)perform(1)
+ if(!lock&&bonus==='pie'&&duet[hits]&&Math.abs(marker()-goal())<.05)perform(1,true)
  }
 }
 </script>
@@ -487,6 +660,26 @@ function drawTicket(o){
  rect(x-87,top,6,42,'#ff8745')
  label(o.s,x+3,top+28,18,'#241941')
 }
+function lunchCards(){
+ rect(0,104,500,419,'#142044')
+ label('Что взять на сцену?',250,163,32)
+ for(let i=0;i<2;i++){
+ const x=i?256:16,X=x+114,color=i?'#75eee1':'#ffce55'
+ rect(x,198,228,297,color);rect(x+3,201,222,291,'#243159')
+ if(i){
+ rect(X-25,243,50,59,'#ffecbd');rect(X-21,253,42,45,'#c52d68')
+ rect(X-29,237,58,9,'#fffcdd');rect(X+9,218,7,37,color);rect(X+9,218,24,7,color)
+ rect(X-14,261,8,19,'#ff8a98')
+ }else{
+ rect(X-55,267,110,24,'#c06b34');rect(X-44,250,88,34,'#f59d31');rect(X-34,242,68,31,color)
+ for(let j=-1;j<2;j++)rect(X+j*20-4,244,9,16,'#fff0bb')
+ }
+ label(i?'Компот':'Пирожок',X,343,26,color)
+ const lines=i?['Твой голос снимает','два сердца за ноту.','Играй за обоих.']:['Гусь поёт сам.','Нажимай «Петь»','только за Эльвиру.']
+ lines.forEach((v,j)=>label(v,X,383+j*26,18))
+ label(i?'Быстрее':'Проще',X,473,19,color)
+ }
+}
 function finale(){
  rect(0,104,500,425,'#151f43')
  for(let i=0;i<42;i++){
@@ -498,9 +691,12 @@ function finale(){
  sprite(girl,129,222,4)
  sprite(goose,263,247+Math.sin(time*4)*3,4)
  label('♫',240,254+Math.sin(time*3)*6,30,'#69eadb')
- label('Пусть твой голос звучит со сцены,',250,393,21)
- label('а макеты принимают',250,423,21)
- label('с первого раза!',250,453,21)
+ rect(26,353,448,53,'#293962')
+ label(bonus==='pie'?'«Эльвира, спасибо за пирожок!':'«Кажется, мы только что',250,375,18,'#8ef2e1')
+ label(bonus==='pie'?'Теперь я твой гусь. Навсегда».':'записали свой первый хит!»',250,398,18,'#8ef2e1')
+ label('Пусть твой голос звучит со сцены,',250,437,20)
+ label('а макеты принимают с первого раза!',250,463,20)
+
  label('Твой Тайный Санта',250,502,21,'#ffda67')
 }
 function scene(){
@@ -525,6 +721,7 @@ if(logo.naturalWidth){rect(20,14,66,54,'white');g.drawImage(logo,75,81,727,584,2
 label(mode==='results'?'ИТОГИ ГОДА':home?'НОВОГОДНЯЯ АРКАДА':end?'РЕЛИЗ СОСТОЯЛСЯ':lunch?'ОБЕДЕННЫЙ ПЕРЕРЫВ':(level+1)+' / 3   '+places[level],105,48,17,'#acdeff','left')
 if(mode==='results'){results();return}
 if(end){finale();return}
+if(mode==='lunch'){lunchCards();return}
 if(mode==='serve'){trayScene();return}
 if(play&&level===1){officeMap();return}
 if(home){label('ЭЛЬВИРА',250,176,68,'#21264f');label('ЭЛЬВИРА',250,170,68);label('И ГУСЬ ВОЗМЕЗДИЯ',250,223,40,'#ffda67')}
@@ -546,13 +743,25 @@ else if(play){
  rect(38+lo*424,333,(hi-lo)*424,14,'#4de1ac')
  rect(34+424*marker(),327,8,28,'#fff')
  label('♪',38+424*marker(),326,23,'#fff')
- label(lock?(hits%6===0?'Раунд пройден!':'Отлично!'):duet[hits]?'Гусь  ·  Га-га!':'Эльвира  ·  Петь',250,382,21,'#ffdf77')
+ label(lock?(hits%6===0?'Раунд пройден!':'Отлично!'):duet[hits]?(bonus==='pie'?'Гусь поёт сам':'Гусь  ·  Га-га!'):(bonus==='tea'?'Эльвира  ·  Петь ×2':'Эльвира  ·  Петь'),250,382,21,'#ffdf77')
  }
  if(time<until){rect(62,level===0?180:269,376,39,'#14204e');label(msg,250,level===0?207:296,19,'#ffedab')}
 }
-else{label(lunch?'СТОЛОВАЯ':places[level].toUpperCase(),250,160,32,'#ffdf77');label(mode==='cafeteria'?'Поймай семь порций на поднос':lunch?'Пирожок — гусь начнёт сам. Компот — шире зона.':['Прыгай через правки. Лови тикеты гусём!','Три этажа до обеда','Финальный босс · дуэт'][level],250,190,17)}
+else{label(lunch?'СТОЛОВАЯ':places[level].toUpperCase(),250,160,32,'#ffdf77');label(mode==='cafeteria'?'Поймай семь порций на поднос':['Прыгай через правки. Лови тикеты гусём!','Три этажа до обеда','Финальный босс · дуэт'][level],250,190,17)}
 for(let i=0;i<2;i++)[a,b][i].style.boxShadow=play&&level===2&&!lock&&duet[hits]===i?'0 0 0 4px white,0 0 22px #ffc949':'none'
+if(mode==='cafeteria'){groupLunch();return}
 duo(play)
+if(play&&level===2){
+ if(bonus==='pie'){
+ const gx=38+Math.sin(Math.PI*flight/.72)*339
+ for(let j=0;j<3;j++)label('♥',gx+j*17-15,421-10*Math.sin(time*5+j)-Math.sin(Math.PI*flight/.72)*134,16,'#ff729f')
+ }else{
+ for(let i=0;i<8;i++){
+ const angle=time*2+i*Math.PI/4
+ label(i%2?'♫':'♪',117+Math.cos(angle)*51,452+Math.sin(angle)*49,wave>0?24:16,i%2?'#ffde6e':'#8affef')
+ }
+ }
+}
 if(wave>0&&play)for(let i=0;i<6;i++)label('♫',175+i*54,389+Math.sin(time*12+i)*36,38,'#ffda4c')
 if(play)for(let o of objects){if(o.ticket){drawTicket(o);continue}if(o.dead)continue;let x=o.x;if(o.item){g.save();g.translate(0,-95)}if(!o.item){rect(x-53,455,106,42,'#882348');rect(x-53,450,106,41,'#ed466a');label(o.s,x,477,15)}else{rect(x-30,431,60,60,'#1c3556');rect(x-26,435,52,52,'#63dfce');if(o.id===1){g.beginPath();g.arc(x,461,20,0,7);g.fillStyle='#192344';g.fill();label('✳',x,470,25)}else if(o.id===2){rect(x-19,451,38,23,'#25325b');rect(x-14,447,9,5,'#25325b');label('+ −',x,468,16)}else{rect(x-19,448,20,26,'#26385e');rect(x-7,451,9,20,'#fff');for(let j=0;j<3;j++)rect(x+5,451+j*9,15,4,'#fff383')}g.restore()}}
 }
