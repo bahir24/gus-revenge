@@ -1,0 +1,560 @@
+<!doctype html><html lang="ru"><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1"><title>Эльвира и Гусь Возмездия</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse,#243970,#090e23 80%);display:grid;place-items:center;height:100dvh;color:white;font: bold 16px system-ui}main{position:relative;width:min(100vw,71.43dvh);aspect-ratio:5/7;overflow:hidden;background:#101b39;box-shadow:0 12px 70px #0007;container-type:inline-size}canvas{width:100%;height:100%;display:block;touch-action:none}button{font:900 4cqw system-ui;color:#132240;background:#ffce55;border:0;border-bottom:1.2cqw solid #dc783d;padding:2.6cqw 4cqw;cursor:pointer;border-radius:2cqw;touch-action:manipulation}button:active{transform:translateY(2px)}#audio{position:absolute;right:4%;top:3%;background:#16254c;color:white;border:2px solid #718fc2;padding:1.4cqw 2cqw;font-size:3.3cqw}section{position:absolute;bottom:4%;width:92%;left:4%;text-align:center}p{white-space:pre-line;margin:0 auto 3cqw;font-size:3.7cqw;line-height:1.25}#a{min-width:43%}#b{background:#75eee1;border-color:#339ba9;margin-left:2%}
+</style><main><canvas width="500" height="700"></canvas><button id="audio">♫ Вкл</button><section><p></p><button id="a">Начать игру</button><button id="b" hidden></button></section></main>
+<script>
+const $=s=>document.querySelector(s),c=$('canvas'),g=c.getContext('2d'),a=$('#a'),b=$('#b'),p=$('p'),sound=$('#audio')
+let logo=new Image,office=new Image;logo.src='logo.png';office.src='office.png'
+const rect=(x,y,w,h,k)=>{g.fillStyle=k;g.fillRect(Math.round(x),Math.round(y),w,h)}
+function label(s,x,y,size,color='#fff',align='center'){g.textAlign=align;g.font='900 '+size+'px system-ui';g.fillStyle=color;g.fillText(s,x,y,align==='center'?Math.max(30,2*Math.min(x,500-x)-10):460)}
+let ac,music=true,beat=0
+function note(f,d=.14){if(!music||!ac)return;let o=ac.createOscillator(),v=ac.createGain();o.type='triangle';o.frequency.value=f;v.gain.setValueAtTime(.065,ac.currentTime);v.gain.exponentialRampToValueAtTime(.001,ac.currentTime+d);o.connect(v).connect(ac.destination);o.start();o.stop(ac.currentTime+d)}
+function init(){if(window.AudioContext){ac??=new AudioContext();ac.resume()}}
+sound.onclick=()=>{init();music=!music;sound.textContent=music?'♫ Вкл':'♫ Выкл';note(880)}
+setInterval(()=>{if(mode==='play'&&level!==2){let f=[659,659,659,0,659,659,659,0,659,784,523,587,659,0,0,0,698,698,698,698,698,659,659,659,659,587,587,659,587,0,784,0][beat++%32];if(f)note(f/2,.27)}},320)
+const places=['Центральный офис','Коридоры БЦ','Веб-отдел'],items=['Фара','Колесо','Аккумулятор']
+let mode='home',level=0,t=0,time=0,y=0,v=0,wave=0,score=0,objects=[],msg='',until=0,bonus='',hits=0
+let flight=0,target=0,cargo=-1,pos=0,lock=0,beatTime=0,miss=0
+const duet=[1,0,1,1,0,0, 0,1,0,1,1,0, 1,1,0,0,1,0]
+const street=[0,'Крапивин','Дедлайн',1,'Юля','Правки!',2,'Крапивин','На пиксель!',0,'Юля','Срочно!',1,'Крапивин','Дедлайн',2,'Юля','Правки!'] ,senders=['Крапивин','Юля']
+// Floor plans: each tile is a desk, walkway, collectible or lift.
+const floors=[
+ ['S..#....E','##.#.###.','...#...#.','.#####.#.','...#...#.','.#.#.###.','K#......K'],
+ ['K...#...K','.##.#.#.#','..#...#..','#.#####.#','..#...#..','.##.#.##.','S...#...E'],
+ ['E..#....K','##.#.##.#','...#..#..','.####.##.','..K.#....','###.####.','S.......K']]
+const floorNames=['Пропуска','Ключи','Талоны на обед'],exits=['ЛИФТ','ЛИФТ','ОБЕД']
+let floor=0,grid,player,keys,exitCell,path=[],hint=[],hintTime=0,motion=0,fromCell,steps=0
+const dirs=[-9,9,-1,1]
+function openCell(n,d){return n+d>=0&&n+d<63&&grid[n+d]!=='#'&&Math.abs(n%9-(n+d)%9)<=1}
+function routeTo(to){
+ let q=[player],prev=new Map([[player,null]])
+ for(let n of q){if(n===to)break
+ for(let d of dirs)if(openCell(n,d)&&!prev.has(n+d)){prev.set(n+d,n);q.push(n+d)}}
+ if(!prev.has(to))return []
+ let result=[];for(let i=to;i!==player;i=prev.get(i))result.unshift(i)
+ return result
+}
+function floorStart(n){
+ floor=n;grid=floors[n].join('');player=fromCell=grid.indexOf('S');exitCell=grid.indexOf('E')
+ keys=Array.from(grid,(_,i)=>i).filter(i=>grid[i]==='K')
+ motion=hintTime=0;path=[];hint=[]
+ controls('Нажимай на жёлтые предметы или иди стрелками.\nСобери все и нажми на зелёную дверь.','Гусь, веди!')
+}
+function guide(){stats.guides++;
+ hint=(keys.length?keys:[exitCell]).map(routeTo).sort((a,b)=>a.length-b.length)[0]
+ hintTime=6;honk();path=hint.slice()
+}
+function walkTo(cell){
+ if(cell<0||cell>=63||grid[cell]==='#'){say('Здесь стол. Нажми на пол!');return}
+ path=routeTo(cell);hintTime=0
+}
+function walkStep(dt){
+ motion=Math.max(0,motion-dt);hintTime-=dt
+ if(motion>0)return
+ if(keys.includes(player)){
+ stats.pickups[floor]++;keys.splice(keys.indexOf(player),1);award(100);note(780)
+ say(keys.length?'Есть! Осталось: '+keys.length:floor===2?'Столовая открыта!':'Лифт открыт!')
+ }
+ if(player===exitCell&&!keys.length){
+ note(980);if(floor===2){finish();return}
+ floorStart(floor+1);say('Этаж '+(floor+1)+' · '+floorNames[floor]);return
+ }
+ if(!path.length)return
+ fromCell=player;player=path.shift();motion=.24;steps++
+ if(player===exitCell&&keys.length&&!path.length)say('Сначала собери всё жёлтое!')
+}
+const cx=i=>50+i%9*50,cy=i=>193+Math.floor(i/9)*50
+function officeMap(){
+ rect(0,104,500,418,'#172648')
+ label('Этаж '+(floor+1)+' / 3',23,137,19,'#9bdefb','left')
+ label(keys.length?floorNames[floor]+' · осталось '+keys.length:'Иди к двери «'+exits[floor]+'»',476,137,19,'#ffde78','right')
+ for(let i=0;i<63;i++){
+ let x=cx(i)-25,y=cy(i)-25
+ rect(x,y,49,49,(i+floor)%2?'#7689ae':'#8297ba')
+ if(grid[i]==='#'){
+ rect(x,y,50,50,'#18243f');rect(x+1,y,48,41,'#3b5277')
+ if(i%4===0){
+ rect(x+13,y+25,24,14,'#dc7949');rect(x+21,y+9,7,18,'#174649');rect(x+8,y+13,31,9,'#41bb95');rect(x+15,y+6,21,10,'#77dfb5')
+ }else{
+ rect(x+3,y+3,44,32,'#c89578');rect(x+9,y+6,29,17,'#202945');rect(x+12,y+8,23,11,i%3?'#5adcd5':'#e897ce');rect(x+14,y+26,20,5,'#fff0d9')
+ }}
+ }
+ if(hintTime>0)for(let i of hint)rect(cx(i)-4,cy(i)-4,8,8,'#ffed91')
+ for(let i of keys){
+ let x=cx(i),y=cy(i)+Math.sin(time*5+i)*3
+ rect(x-19,y-18,38,38,'#76532f');rect(x-19,y-21,38,37,'#ffdd61')
+ if(floor===0){rect(x-13,y-12,26,6,'#503455');rect(x-12,y,8,9,'#934870');rect(x,y+1,12,4,'#714b54')}
+ if(floor===1){rect(x-13,y-11,13,14,'#633947');rect(x-9,y-7,5,6,'#ffde6b');rect(x,y-6,14,5,'#633947');rect(x+9,y-3,5,9,'#633947')}
+ if(floor===2)label('№',x,y+6,21,'#633947')
+ }
+ let x=cx(exitCell),y=cy(exitCell)
+ rect(x-24,y-25,48,49,keys.length?'#263652':'#0d795e')
+ rect(x-19,y-20,38,9,keys.length?'#ff8e83':'#99ffe3');label(exits[floor],x,y+10,14)
+ let r=motion/.24,X=cx(player)*(1-r)+cx(fromCell)*r,Y=cy(player)*(1-r)+cy(fromCell)*r
+ sprite(girl,X-16,Y-24-Math.sin(Math.PI*r)*4,1.42)
+ sprite(goose,X+7,Y+3,1)
+ if(time<until){rect(35,108,430,48,'#182449');label(msg,250,139,19,'#ffdf77')}
+}
+let lane=1,mealCount=0,drop,skips=0
+const traps={
+ ticket:['Тикет ушёл на обед!','Тикеты несъедобны!'],
+ pricey:['Сэкономили 999 ₽!','Котлета за 999 ₽?!'],
+ stale:['Супу пора на пенсию!','Гусь: «Оно шевелится!»']
+}
+let menu
+function nextDrop(){
+ const trap=menu[mealCount]
+ menu[mealCount]=null
+ drop={lane:Math.floor(Math.random()*3),h:241,bad:!!trap,trap,kind:mealCount%2}
+}
+function serve(){
+ mode='serve';mealCount=skips=0;lane=1;until=0
+ menu=[null,'ticket','pricey','stale','ticket','stale','pricey']
+ nextDrop()
+ controls('Лови пирожки и компот. Пропускай всё с красной\nметкой: тикеты, котлеты за 999 ₽ и прокисший суп.','← Влево','Вправо →')
+}
+function serveStep(dt){
+ drop.h+=dt*(skips>=2?89:119+mealCount*6)
+ if(drop.h<448)return
+ if(drop.bad){
+ const caughtBad=drop.lane===lane
+ stats.traps[drop.trap][+caughtBad]++
+ if(caughtBad)honk()
+ else{award(50);note(860)}
+ say(traps[drop.trap][+caughtBad]+(caughtBad?'':' +50'))
+ }
+ else if(lane===drop.lane||skips>=2){if(skips>=2)stats.rescue++;else stats.food++;mealCount++;award(100);note(680);say(skips>=2?'Гусь подхватил!':'Вкусно! +100');skips=0}
+ else{stats.missFood++;skips++;say('Подставь поднос под еду!')}
+ if(mealCount===7){mode='lunch';controls('Обед собран! Что оставим для финала?','Пирожок','Компот');return}
+ nextDrop()
+}
+function trayScene(){
+ rect(0,106,500,416,'#512942');label(time<until?msg:'Обед на двоих · '+mealCount+' / 7',250,143,23,'#ffda78')
+ for(let i=0;i<3;i++){
+ let x=94+i*156;rect(x-74,166,148,354,i===lane?'#906054':'#673a4b')
+ rect(x-71,170,142,36,'#ffdfa1');label(['ВЫПЕЧКА','НАПИТКИ','РАЗДАЧА'][i],x,195,17,'#74394f')
+ for(let j=0;j<5;j++)rect(x-2,223+j*50,4,22,'#ffffff40')
+ }
+ let x=94+drop.lane*156,y=drop.h
+ if(drop.bad){
+ if(drop.trap==='pricey'){
+ rect(x-34,y-12,68,8,'#e8efff');rect(x-24,y-5,48,5,'#99b2dc')
+ rect(x-23,y-25,46,13,'#b65b33');rect(x-16,y-30,32,8,'#e9a34b')
+ for(let j=-1;j<2;j++)rect(x+j*11-3,y-25,5,9,'#7f361e')
+ }else if(drop.trap==='stale'){
+ rect(x-24,y-16,48,15,'#abb8dc');rect(x-32,y-20,64,7,'#fff5ce')
+ rect(x-27,y-22,54,7,'#91ca31')
+ for(let j=-1;j<2;j++)for(let k=0;k<4;k++)rect(x+15*j+Math.sin(time*7+k+j)*4,y-27-k*4,5,5,'#c7fd55')
+ }
+ rect(x-58,y+1,116,31,'#af153c');rect(x-58,y-2,116,29,'#e22a47')
+ label({ticket:'× ТИКЕТ',pricey:'× 999 ₽',stale:'× ПРОКИС'}[drop.trap],x,y+19,17)
+ }
+ else if(drop.kind){rect(x-17,y-18,34,41,'#ffc586');rect(x-13,y-10,26,29,'#c93560');rect(x-20,y-21,40,6,'#fff4cd');rect(x+5,y-31,5,21,'#74fbe1')}
+ else{rect(x-33,y-6,66,21,'#bd582d');rect(x-27,y-15,54,24,'#ffb438');for(let i=-1;i<=1;i++)rect(x+i*15-4,y-15,7,10,'#ffdf8a')}
+ x=94+lane*156;rect(x-63,453,126,10,'#99f7eb');rect(x-56,463,112,6,'#48a2ae');sprite(goose,x-26,464,2)
+}
+
+let previousTicket=0,caught=0,backlog=0,missedDeadlines=0
+let stats
+function award(n){score+=n;stats.points[mode==="serve"?2:level===2?3:level]+=n}
+function resetStats(){
+ stats={seconds:0,parts:0,edits:0,saves:0,pickups:[0,0,0],guides:0,food:0,rescue:0,missFood:0,traps:{ticket:[0,0],pricey:[0,0],stale:[0,0]},sang:0,honked:0,wrong:0,early:0,by:[0,0],sent:[0,0],points:[0,0,0,0]}
+ steps=0
+}
+resetStats()
+function showEnd(){
+ mode='end'
+ controls('★ '+score+'    ·    Перехвачено тикетов: '+caught+'\nТикетов в бэклоге: '+backlog+'\nПропущено дедлайнов: '+missedDeadlines,'Итоги года','Ещё раз')
+}
+function results(){
+ const s=stats
+ rect(0,84,500,438,'#121c3b')
+ let line=109
+ function row(k,v,group=false){
+ if(group)rect(12,line-20,476,23,'#253767')
+ label(k,24,line,group?18:17,group?'#ffe08c':'#f3f6ff','left')
+ label(String(v),475,line,17,group?'#ffe08c':'#85f6e1','right')
+ line+=23
+ }
+ row('01   Улица',s.points[0]+' ★',true)
+ row('Перехвачено / в бэклоге',caught+' / '+backlog)
+ row('Поймано от Крапивина / Юли',s.by[0]+' из '+s.sent[0]+'  ·  '+s.by[1]+' из '+s.sent[1])
+ row('Дедлайны · спасено / пропущено',(street.filter(x=>x==='Дедлайн').length-missedDeadlines)+' / '+missedDeadlines)
+ row('Правки · прыжки / съел гусь',s.edits+' / '+s.saves)
+ row('Детали · по команде / сам',s.parts+' / '+(street.filter(x=>typeof x==='number').length-s.parts))
+ row('02   Бизнес-центр',s.points[1]+' ★',true)
+ row('Пропуска / ключи / талоны',s.pickups.join('  /  '))
+ row('Шаги / подсказки гуся',steps+' / '+s.guides)
+ row('Столовая · '+(bonus==='pie'?'пирожок':'компот'),s.points[2]+' ★',true)
+ row('Порции · поймано / спас гусь',s.food+' / '+s.rescue)
+ row('Порций упало',s.missFood)
+ row('Тикеты · мимо / на подносе',s.traps.ticket.join(' / '))
+ row('Котлеты · мимо / на подносе',s.traps.pricey.join(' / '))
+ row('Суп · мимо / на подносе',s.traps.stale.join(' / '))
+ row('03   Дуэт · 3 раунда',s.points[3]+' ★',true)
+ row('Ноты Эльвиры / гусиные «га»',s.sang+' / '+s.honked)
+ row('Мимо ритма / не тот голос',s.early+' / '+s.wrong)
+}
+function controls(s,x,z){p.textContent=s;a.textContent=x;b.hidden=!z;b.textContent=z||''}
+controls('До Нового года один релиз.\nЭльвира, пора распаковать гуся!','Начать игру')
+function intro(){
+ mode='intro';until=0;objects=[];y=v=wave=flight=lock=0
+ controls(['Гусь: «Эльвира, бери правки на себя.\nТикеты я перехвачу!»','Пройди три этажа. Собери жёлтые предметы,\nчтобы открыть лифт. Гусь подскажет путь!','Гусь: «Эльвира, ты поёшь, я гогочу.\nСыграем дуэтом, пока не прилетели правки!»'][level],['Побежали!','Войти в БЦ','На сцену!'][level])
+}
+function start(){
+ mode='play';t=pos=hits=miss=beatTime=0
+ if(level===0){nextObject();controls('Прыгай через правки. Гусь ловит детали и тикеты!\nПробел — прыжок · S — гусь','Прыжок','За деталью!')}
+ if(level===1)floorStart(0)
+ if(level===2)controls('Жми подсвеченную кнопку, когда нота в зелёной зоне.\nПробел — Эльвира · S — гусь','♫ Петь','Га-га!')
+}
+function nextObject(){
+ const value=street[pos],ticket=senders.includes(value)
+ let number=12500+Math.floor(Math.random()*1001)
+ if(ticket){
+   if(number===previousTicket)number=number===13500?12500:number+1
+   previousTicket=number;stats.sent[senders.indexOf(value)]++
+   note(660);setTimeout(()=>note(990),100)
+ }
+ until=0;objects=[{age:0,queued:false,x:ticket?365:469,item:typeof value==='number',id:value,ticket,s:ticket?'WEBDEVEA-'+number:value}]
+ p.textContent=ticket?'Жёлтый тикет — нажми «Перехватить!» или S.\nПрыжок от тикета не спасает.':typeof value==='number'?'Забери деталь гусём · S':'Перепрыгни красное · Пробел'
+ b.textContent=ticket?'Перехватить!':typeof value==='number'?'За деталью!':'Га-га!'
+}
+function say(s){msg=s;until=time+1.15}
+function honk(){note(182,.22);setTimeout(()=>note(139,.24),115)}
+function fly(x,id=-1){flight=.72;target=Math.min(x,433);cargo=id;honk()}
+function finish(){
+ objects=[];y=wave=flight=0
+ if(level===0){level++;intro()}
+ else if(level===1){mode='cafeteria';controls('Гусь: «У нас один поднос на двоих. Лови семь порций!\nВсё с красной меткой — мимо!»','Взять поднос')}
+ else{mode='end';a.style.boxShadow=b.style.boxShadow='none';[523,659,784,1046].forEach((f,i)=>setTimeout(()=>note(f,.6),i*175));showEnd()}
+}
+function marker(){return (1-Math.cos(beatTime*(2.1+Math.floor(hits/6)*.32)))/2}
+function goal(){return hits<6?.5:hits<12?(hits%2?.34:.66):[.32,.5,.68][hits%3]}
+function width(){return miss>=2?1:bonus==='tea'?.29:.21}
+function perform(side){
+ if(lock>0)return
+ if(level===0){
+ let o=objects[0]
+ if(!side){if(!y){v=550;note(490)};return}
+ if(flight>0)return
+ if(o.dead)return
+ if(o.ticket&&o.age<2.05){o.queued=true;b.textContent='Гусь готов!';return}
+ if(o.ticket){stats.by[senders.indexOf(o.id)]++;caught++;fly(o.x,-2);o.dead=true;award(150);say('Гусь закрыл тикет! +150')}
+ else if(o.item){stats.parts++;fly(o.x,o.id);o.dead=true;award(100);say(items[o.id]+' в клюве! +100')}
+ else {honk();say('Красное перепрыгни!')}
+ }else if(level===1){
+ guide()
+ }else{
+ if(side!==duet[hits]){stats.wrong++;say(duet[hits]?'Теперь гусь!':'Теперь Эльвира!');return}
+ if(Math.abs(marker()-goal())>width()){stats.early++;miss++;say('Ещё разок!');note(165);return}
+ if(side)fly(383);else{wave=.76;const root=[523,659,784,880,784,1046][hits%6];[root,root*1.25,root*1.5].forEach((f,i)=>setTimeout(()=>note(f,.32),i*85))}
+ if(side)stats.honked++;else stats.sang++;hits++;award(150);lock=hits%6===0?1.45:.73;beatTime=0;miss=0;say(side?'ГА-А-А! +150':'Ля-а-а! +150')
+ }
+}
+function action(second){
+ if(mode==='end'&&!second){
+ mode='results';let sec=Math.floor(stats.seconds)
+ controls('Гусей приобретено: 1\n★ '+score+'   ·   Время в игре '+Math.floor(sec/60)+' мин '+sec%60+' с','Назад','Ещё раз');return}
+ if(mode==='results'&&!second)return showEnd()
+
+ init()
+ if(mode==='cafeteria')return serve()
+ if(mode==='serve'){lane=Math.max(0,Math.min(2,lane+(second?1:-1)));return}
+ if(mode==='play')return perform(+second)
+ if(mode==='lunch'){bonus=second?'tea':'pie';level=2;intro()}
+ else if(mode==='intro')start()
+ else{resetStats();score=level=caught=backlog=missedDeadlines=0;bonus='';intro()}
+}
+a.onclick=()=>action(false);b.onclick=()=>action(true)
+c.onpointerdown=e=>{
+ const box=c.getBoundingClientRect(),x=(e.clientX-box.left)*500/box.width,y=(e.clientY-box.top)*700/box.height
+ if(mode==='serve'){lane=Math.min(2,Math.max(0,Math.floor((x-16)/156)));return}
+ if(mode!=='play')return
+ if(level===1){if(x>=25&&x<475&&y>=168&&y<518)walkTo(Math.floor((y-168)/50)*9+Math.floor((x-25)/50));return}
+ action(level===0?!!(objects[0].ticket||objects[0].item):x>250)
+}
+window.onkeydown=e=>{
+ if(mode==='play'&&level===1&&e.code.startsWith('Arrow')){
+ e.preventDefault();const d={ArrowLeft:-1,ArrowRight:1,ArrowUp:-9,ArrowDown:9}[e.code]
+ if(openCell(player,d))walkTo(player+d);return}
+ if(e.repeat||!['Space','ArrowUp','ArrowLeft','ArrowRight','KeyS','Enter'].includes(e.code))return
+ e.preventDefault();let right=['KeyS','ArrowRight'].includes(e.code);if(right&&b.hidden)return;action(right)
+}
+function step(dt){
+ if(mode==="play"||mode==="serve")stats.seconds+=dt
+ time+=dt;if(mode==='serve')return serveStep(dt);if(mode!=='play')return
+ t+=dt;wave-=dt;flight=Math.max(0,flight-dt);lock=Math.max(0,lock-dt)
+ if(level===0){
+ y=Math.max(0,y+v*dt);v=y>0||v>0?v-1200*dt:0
+ let o=objects[0]
+ if(o.dead){if(!flight){if(++pos===street.length)return finish();nextObject()}return}
+ o.age+=dt
+ if(o.ticket&&o.age<1.3)return
+ if(o.ticket&&o.queued&&o.age>=2.05){perform(1);return}
+ o.x-=dt*(o.ticket?106:154)
+ if(o.x<148){
+ if(o.item){fly(o.x,o.id);say('Гусь подстраховал!');award(20)}
+ else if(o.ticket){backlog++;fly(160,-1);say('Тикет ушёл в бэклог!');award(20)}
+ else if(y>30){if(o.s!=='Дедлайн')stats.edits++;award(100);say('Красиво! +100');note(790)}
+ else{fly(180);if(o.s==='Дедлайн'){missedDeadlines++;say('Дедлайн пропущен!')}else{stats.saves++;say('Гусь съел правку!')};award(10)}
+ o.dead=true}
+ }else if(level===1){
+ walkStep(dt)
+ }else{
+ if(!lock){if(hits===duet.length)return finish();let before=marker();beatTime+=dt
+ if((before-goal())*(marker()-goal())<=0)note(duet[hits]?196:523,.17)}
+ if(bonus==='pie'&&hits===0&&marker()>.45)perform(1)
+ }
+}
+</script>
+<script>
+const colors={x:'#101529',h:'#382541',r:'#81405a',s:'#ffbf97',w:'#fff4db',p:'#f44d79',d:'#ab3468',j:'#504996',k:'#20243d',o:'#ffb632',u:'#4fdae3'}
+Object.assign(colors,{a:'#12273f',b:'#146083',c:'#1aa3b0',e:'#4be4dd',f:'#bdfff1',l:'#ffe1c1',m:'#e78d80',n:'#602e59',q:'#934870',t:'#343553',v:'#707495',z:'#f9a52d',i:'#ffda58'})
+const girl=[
+'        aaaaaaa',
+'      aabbccccbaa',
+'     abbcceeecccca',
+'    abcceeffeeccbba',
+'   abceeeccecccssba',
+'   abceecbcbcssllsa',
+'  abceecbbcssllllsa',
+'  abcecbcssllxxllxa',
+'  abccbbslsllxwllxs',
+'  abccbbsmsllxxllxs',
+'  abcccbcsslllmlmls',
+'  abcccbcssllllppsa',
+'  abceccbbssllllsa',
+'  abceeccbbaxssxa',
+' abcefeccbnxxxxnxa',
+' abceefecqnsssnqqx',
+' abceefcbqnnnnnqnx',
+' abceecbqnqnnnqqnx',
+' abcecbxqnqnnnnnxx',
+' abccbbxnnxxxxxxx',
+' abcbbxsxxttttttx',
+' abcbxssxkkxtkkktx',
+'  abaxxxkkxtkkxtkx',
+'      xkkxtkkkxtkkx',
+'     xkkxtkkkxktkkkx',
+'     xxxxxxxxxxxxxxx',
+'       xssx    xssx',
+'       xmsx    xmsx',
+'       xkkx    xkkx',
+'       xktx    xktx',
+'       xkkxx   xkkxx',
+'       xxxxxx  xxxxxx']
+const goose=[
+'              xxxxx',
+'             xtkkkkx',
+'            xtkkwwkx',
+'            xkkkwxkxzzzz',
+'            xkkkkkxiiiiizz',
+'            xkkkkkkxzzzziiz',
+'             xkkkxx    zzz',
+'             xktkx',
+'             xktkx',
+'             xktkx',
+'             xktkx',
+'             xktkx',
+'             xktkx',
+' x       xxxxtkkkx',
+' xxxxxxxxttkkkkkkx',
+'  xktttkkkkkkkkkkx',
+'  xkkktxxxxkkkkkkx',
+'   xkktkkkkxxkkkx',
+'    xkkkkkkkxxkkx',
+'     xxxxxxxxxxx',
+'       zz   zz',
+'       zi   zi',
+'       ziiizz iii',
+'      ziiiiiziiiiiz',
+'      zzzzzzzzzzzzz']
+function duo(play){
+let z=play?3:6,X=play?85:98,Y=497-32*z-y, stride=play&&!level&&y===0?Math.sin(t*17):0
+rect(X+4*z,497,18*z,5,'#42447577')
+g.save();g.translate(X,Y-Math.abs(stride)*3)
+const singing=wave>0&&play
+sprite(girl.slice(0,26),0,0,z)
+for(let i=0;i<2;i++){
+ let dx=(i?1:-1)*stride*z*1.6
+ sprite(girl.slice(26).map(row=>i?'             '+row.slice(13):row.slice(0,13)),dx,26*z-Math.max(0,dx),z)
+}
+if(singing)rect(15*z,11*z,z*2,z*2,'#722041')
+g.translate(16*z,18*z);g.rotate(singing?-.22:.25)
+sprite(['   xxx','  xvwwx','  xtvvx','   xxx','   xkx','   xsx','  xssx','xnnxx','xxx'],0,-7*z,z)
+g.restore()
+let d=play?2.7:5,G=play?4:262,H=498-25*d
+let f=Math.sin(Math.PI*flight/.72)
+if(cargo===-2&&flight>0){
+ const progress=(365-target)/217
+ G+=f*(target-G-60)
+ H+=f*(368+progress*46-22*Math.sin(Math.PI*progress)-H)
+}else{G+=f*(target-G-40);H-=f*(level===0?94:134)}
+if(flight>0){
+ let wing=Math.sin(flight*33)*12
+ rect(G+15,H+37+wing,19,10,'#101529');rect(G+5,H+35+wing,15,7,'#343553')
+ label('ГА!',G+30,H-8,20,'#ffda67')
+ if(cargo===-2&&flight<=.36){
+ rect(G+53,H+18,66,29,'#34255f');rect(G+55,H+20,62,25,'#ffe990')
+ label('✓ ГА!',G+86,H+38,15,'#352353')
+ }
+ if(cargo>=0){rect(G+57,H+20,35,28,'#63edd6');label(['◖','◉','±'][cargo],G+74,H+41,21,'#14204e')}
+}
+rect(G+2*d,497,18*d,5,'#42447577')
+sprite(goose,G,H-Math.abs(stride)*5,d)
+if(!play){label('♫',X+26*z,Y+7*z+Math.sin(time*3)*6,28,'#ffdb68');label('♪',G+28*d,H+Math.sin(time*4)*4,24,'#8fffff')}
+}
+function sprite(rows,x,y,z){rows.forEach((row,i)=>[...row].forEach((ch,j)=>{if(colors[ch])rect(x+j*z,y+i*z,z,z,colors[ch])}))}
+function tree(x,y){rect(x-5,y-30,10,30,'#59455e');for(let i=0;i<8;i++){let w=10+i*5;rect(x-w,y-103+i*10,w*2,15,'#12626a');rect(x-w,y-104+i*10,w*2,4,'#a8e7ff');rect(x+(i%2?1:-1)*w*.6,y-100+i*10,6,6,i%2?'#ffcd57':'#ff577b')}label('✦',x,y-102,28,'#ffdb68')}
+Object.assign(colors,{A:'#322127',B:'#58342e',C:'#824736',D:'#615458',E:'#9c8d82',F:'#cdbba6',G:'#2348e3',H:'#172f9e',I:'#4466ff',J:'#405372',K:'#253248',L:'#7799b6',M:'#773554'})
+const colleagues=[
+[
+'       DDDDDDD',
+'     DEEEEEEDDDD',
+'    EFFEDDDDDDDDD',
+'   DEEsssssssssDED',
+'   EEssllllllsssED',
+'   EssllllllllssDE',
+'   DsslllllllslsED',
+'   sAAAAslsAAAAsDD',
+'   slllllslllllsDs',
+'   swAxllslwAxlsss',
+'   slllssllllllsms',
+'   slllsmsslllsBD',
+'   BsllllllsssBB',
+'   ABsBBBBBsBBBBA',
+'    ABswwwssBBBA',
+'    AABBssBBBBAA',
+'     AAAABBBAAswK',
+'   KJwAAAAAAsswwJK',
+'  KJKwwsmslswwwKJKK',
+' KJKJwwwMMwwwwKJKKJK',
+' KKKJKwwMMwwwKJKJKKK',
+' JJJJJKwMMwwKJJJJJJJ',
+' KJKJKKwMMwKKJKJKKJK',
+' KJKJKKKMMKKKJKJKKJK'
+],
+[
+'        AAAAAA',
+'      AABBBCBBAA',
+'     ABBCCBABBBAA',
+'    ABBCBssABBCBAA',
+'   AABCBsllssBBCBA',
+'   ABCBslllllsBBBAA',
+'   ABBssllllllsBCBA',
+'  AABsBBBllsBBBsBBA',
+'  AABslllllslllsBBA',
+'  ABCsAxwllsAxwsBBA',
+'  ABCsllllsslllsBBA',
+'  ABClslllmlllsBCBA',
+'  ABBsmllllllmsBCBA',
+'  ABBCsldppdlsBBCBA',
+'  ABBBCsllllsBBBCBA',
+'  ABBCBAsllsABABCBA',
+'  ABBCBsmssslsABCBA',
+' HABCBBGssssGGABCBAG',
+' HABCBBHGGGGGIABBAAG',
+' HABBBCGGGGGGGABBAAG',
+' HGABBAGGGGiGiGAAGGH',
+' HGGABGGGGGiiioGGGGH',
+' HGGGAGGGGGGioGGGGGH',
+' HGGGGGGGGGGGGGGGGGH'
+]]
+function drawTicket(o){
+ const who=senders.indexOf(o.id),progress=(365-o.x)/217
+ const top=368+progress*46-22*Math.sin(Math.PI*progress)
+ 
+ const entry=Math.min(1,o.age/.8),throwing=Math.max(0,Math.min(1,(o.age-.94)/.36))
+ const lift=4*entry*(1-entry)*78
+ const x0=360+145*(1-entry)-throwing*12,base=491-lift
+ const shirt=who?colors.G:colors.K
+ rect(x0+4,491,100,7,'#3a44787a')
+ for(let j=0;j<2;j++){let leg=x0+20+j*44;rect(leg,base-48,20,46,colors.k);rect(leg-9,base-9,29,10,colors.x)}
+ sprite(colleagues[who],x0,base-184,6)
+ const hand=x0+4-throwing*40,armY=base-145+throwing*24
+ rect(x0,base-82,24,23,shirt)
+ for(let j=0;j<10;j++)rect(x0+(hand-x0)*j/10,base-80+(armY-base+80)*j/10,17,17,shirt)
+ rect(hand,armY,17,17,colors.s)
+ rect(x0-8,base-220,139,32,'#201e45');label(o.id,x0+61,base-197,18,'#ffecb8')
+ if(o.age<1.3){
+ rect(hand-48,armY-17,60,30,'#ffdf76');label('WEB',hand-18,armY+4,16,'#34255f')
+ rect(24,239,257,49,'#fff2cd')
+ label(who?'«И ещё один тикет!»':'«На пять минут!»',152,270,20,'#382541')
+ return}
+ if(o.dead&&flight<=.36)return
+ const x=o.x
+ rect(x-88,top+5,176,42,'#34255f');rect(x-88,top,176,42,'#ffdf76')
+ rect(x-87,top,6,42,'#ff8745')
+ label(o.s,x+3,top+28,18,'#241941')
+}
+function finale(){
+ rect(0,104,500,425,'#151f43')
+ for(let i=0;i<42;i++){
+ const x=i*79%500,Y=108+(i*53+time*24)%400
+ if(x<54||x>446)rect(x,Y,4,4,['#ffcc57','#97e8ff','#fb9da8'][i%3])
+ }
+ label('С Новым годом,',250,158,36,'#fff')
+ label('Эльвира!',250,208,46,'#ffda67')
+ sprite(girl,129,222,4)
+ sprite(goose,263,247+Math.sin(time*4)*3,4)
+ label('♫',240,254+Math.sin(time*3)*6,30,'#69eadb')
+ label('Пусть твой голос звучит со сцены,',250,393,21)
+ label('а макеты принимают',250,423,21)
+ label('с первого раза!',250,453,21)
+ label('Твой Тайный Санта',250,502,21,'#ffda67')
+}
+function scene(){
+let home=mode==='home',play=mode==='play',lunch=['lunch','cafeteria','serve'].includes(mode),end=mode==='end',scroll=play&&!level?t*80:0
+let bg=g.createLinearGradient(0,0,0,500);bg.addColorStop(0,'#101834');bg.addColorStop(.68,'#4954a2');bg.addColorStop(1,'#fb94ae');rect(0,0,500,700,bg)
+if(!level||end){
+for(let i=0;i<42;i++)rect(i*71%500,i*39%320,3,3,'#badaff')
+if(office.naturalWidth){g.drawImage(office,0,0,1415,476,-31,266,562,189);rect(0,266,500,189,'#25296869')}
+rect(0,444,500,84,'#c7e9ff');rect(0,456,500,7,'#8ebbe3')
+for(let i=0;i<6;i++)tree(i*514-8-scroll%514,459)
+for(let i=0;i<95;i++)rect((i*97+time*11)%500,(i*61+time*(17+i%28))%499,2+i%4,2+i%4,'#fff')
+}else{
+rect(0,202,500,274,lunch?'#f7bc81':'#a0bbd8');rect(0,400,500,70,'#52668e');rect(0,470,500,60,'#86a2c2')
+for(let i=0;i<5;i++){let x=i*165-scroll%165;rect(x,215,100,8,'#fff6ca')
+if(lunch){rect(x,273,130,94,'#714764');rect(x+5,278,120,84,'#fff0c8');label(['БОРЩ','ПИРОЖКИ','КОМПОТ'][i%3],x+65,325,15,'#84294d');rect(x,383,165,57,'#ac6254');rect(x,375,165,10,'#fff0ce')}
+else if(level===1&&!play){rect(x,267,95,193,'#35436a');rect(x+5,272,85,188,'#647199');rect(x+14,294,68,31,'#eef7fa');label(['404','404','404','СТОЛОВАЯ'][(i+Math.floor(scroll/165))%4],x+48,314,12,'#233254');rect(x+72,371,13,6,'#ffd164')}
+else if(level===2){rect(x,302,132,88,'#20264b');rect(x+6,308,120,76,'#5552a0');for(let j=0;j<5;j++)rect(x+14,320+11*j,25+(j*23)%74,5,j%2?'#5eeee6':'#ff99b8');rect(x+60,390,10,19,'#222442');rect(x-10,408,165,15,'#785576');rect(x,423,10,47,'#473a63')}}
+}
+for(let i=0;i<20;i++){let h=82+Math.sin(i*.48)*10;rect(i*26,h,26,3,'#101733');rect(i*26,h+3,7,10,['#ffd24a','#fb6391','#69f2de'][i%3])}
+rect(0,522,500,178,'#111936');rect(0,522,500,6,'#586baf')
+if(logo.naturalWidth){rect(20,14,66,54,'white');g.drawImage(logo,75,81,727,584,22,15,62,51)}
+label(mode==='results'?'ИТОГИ ГОДА':home?'НОВОГОДНЯЯ АРКАДА':end?'РЕЛИЗ СОСТОЯЛСЯ':lunch?'ОБЕДЕННЫЙ ПЕРЕРЫВ':(level+1)+' / 3   '+places[level],105,48,17,'#acdeff','left')
+if(mode==='results'){results();return}
+if(end){finale();return}
+if(mode==='serve'){trayScene();return}
+if(play&&level===1){officeMap();return}
+if(home){label('ЭЛЬВИРА',250,176,68,'#21264f');label('ЭЛЬВИРА',250,170,68);label('И ГУСЬ ВОЗМЕЗДИЯ',250,223,40,'#ffda67')}
+else if(play){
+ let progress=level===2?hits:pos,total=level===0?street.length:duet.length
+ label('★ '+score,24,139,20,'#ffdb68','left')
+ label(['До офиса','Маршрут','Дуэт'][level]+'   '+progress+' / '+total,474,139,19,'#fff','right')
+ for(let i=0;i<total;i++)rect(24+i*456/total,152,456/total-5,8,i<progress?'#63edd6':'#586baf')
+ if(level===0){
+ let o=objects[0]
+ label(o.dead?'':o.ticket?(o.queued?'Гусь готов к перехвату!':o.age<1.3?o.id+' бросает тикет!':'Перехватить!  ·  S'):o.item?'Гусь, лови!  ·  '+items[o.id]:'Прыгай!',250,206,25,'#ffdf77')
+ }else{
+ const part=Math.min(2,Math.floor(hits/6))
+ rect(22,177,456,89,'#8e2853')
+ label(['«Сделайте логотип побольше»','«А можно ещё поярче?»','«А давайте вернём первый вариант»'][part],250,211,19)
+ label('Раунд '+(part+1)+' / 3   '+ '♥ '.repeat(hits===18?0:6-hits%6),250,247,22,'#ffcd71')
+ rect(24,315,452,80,'#111936');rect(38,333,424,14,'#555783')
+ let lo=Math.max(0,goal()-width()),hi=Math.min(1,goal()+width())
+ rect(38+lo*424,333,(hi-lo)*424,14,'#4de1ac')
+ rect(34+424*marker(),327,8,28,'#fff')
+ label('♪',38+424*marker(),326,23,'#fff')
+ label(lock?(hits%6===0?'Раунд пройден!':'Отлично!'):duet[hits]?'Гусь  ·  Га-га!':'Эльвира  ·  Петь',250,382,21,'#ffdf77')
+ }
+ if(time<until){rect(62,level===0?180:269,376,39,'#14204e');label(msg,250,level===0?207:296,19,'#ffedab')}
+}
+else{label(lunch?'СТОЛОВАЯ':places[level].toUpperCase(),250,160,32,'#ffdf77');label(mode==='cafeteria'?'Поймай семь порций на поднос':lunch?'Пирожок — гусь начнёт сам. Компот — шире зона.':['Прыгай через правки. Лови тикеты гусём!','Три этажа до обеда','Финальный босс · дуэт'][level],250,190,17)}
+for(let i=0;i<2;i++)[a,b][i].style.boxShadow=play&&level===2&&!lock&&duet[hits]===i?'0 0 0 4px white,0 0 22px #ffc949':'none'
+duo(play)
+if(wave>0&&play)for(let i=0;i<6;i++)label('♫',175+i*54,389+Math.sin(time*12+i)*36,38,'#ffda4c')
+if(play)for(let o of objects){if(o.ticket){drawTicket(o);continue}if(o.dead)continue;let x=o.x;if(o.item){g.save();g.translate(0,-95)}if(!o.item){rect(x-53,455,106,42,'#882348');rect(x-53,450,106,41,'#ed466a');label(o.s,x,477,15)}else{rect(x-30,431,60,60,'#1c3556');rect(x-26,435,52,52,'#63dfce');if(o.id===1){g.beginPath();g.arc(x,461,20,0,7);g.fillStyle='#192344';g.fill();label('✳',x,470,25)}else if(o.id===2){rect(x-19,451,38,23,'#25325b');rect(x-14,447,9,5,'#25325b');label('+ −',x,468,16)}else{rect(x-19,448,20,26,'#26385e');rect(x-7,451,9,20,'#fff');for(let j=0;j<3;j++)rect(x+5,451+j*9,15,4,'#fff383')}g.restore()}}
+}
+let last=performance.now();function loop(now){step(Math.min(.05,(now-last)/1000));last=now;scene();requestAnimationFrame(loop)}requestAnimationFrame(loop)
+</script></html>
