@@ -150,7 +150,7 @@ function taskStep(dt){
  if(!task){
  if(thrown<floor+2&&(throwIn-=dt)<=0){
  thrown++
- task={life:3.3-.45*floor,duration:3.3-.45*floor,id:12500+Math.floor(Math.random()*1001),blocked:false}
+ task={life:3.3-.45*floor,duration:3.3-.45*floor,id:11250+Math.floor(Math.random()*2301),blocked:false}
  b.textContent='Перехватить!';note(690);until=0
  }
  }else{
@@ -186,8 +186,11 @@ function officeThrow(X,Y){
  rect(12,106,476,53,'#84203f');label(task.life>task.duration-.85?'Крапивин: '+officeLines[floor]:'Крапивин · WEBDEVEA-'+task.id,250,128,18)
  label('Жми «Перехватить!» или S',250,150,17,'#ffec92')
  }
- rect(x-24,y-15,48,25,'#ffc549');label('WEB',x,y+3,15,'#302143')
- if(task.blocked)sprite(goose,x-38,y-17,1.35)
+ const tx=Math.max(94,Math.min(406,x)),ty=Math.max(179,y-34*(1-k))
+ rect(tx-89,ty-15,178,31,'#632d36')
+ rect(tx-87,ty-13,174,27,'#ffda67')
+ label('WEBDEVEA-'+task.id,tx,ty+6,17,'#302143')
+ if(task.blocked)sprite(goose,tx-18,ty+15,1.35)
 }
 function floorStart(n){
  floor=n;grid=floors[n].join('');player=fromCell=grid.indexOf('S');exitCell=grid.indexOf('E')
